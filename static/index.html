@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EzeeChatBot - Custom RAG Chatbot</title>
+    <link rel="icon" type="image/png" href="/static/favicon.png">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        teal: {
+                            400: '#2dd4bf',
+                            500: '#14b8a6',
+                            600: '#0d9488',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom minimalist scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+
+        /* Markdown Styles */
+        .markdown-body p {
+            margin-bottom: 0.75em;
+        }
+
+        .markdown-body p:last-child {
+            margin-bottom: 0;
+        }
+
+        .markdown-body ul {
+            list-style-type: disc;
+            padding-left: 1.5em;
+            margin-bottom: 0.75em;
+        }
+
+        .markdown-body ol {
+            list-style-type: decimal;
+            padding-left: 1.5em;
+            margin-bottom: 0.75em;
+        }
+
+        .markdown-body strong {
+            color: #fff;
+            font-weight: 600;
+        }
+
+        .markdown-body code {
+            background-color: rgba(30, 41, 59, 0.8);
+            padding: 0.1em 0.4em;
+            border-radius: 0.25rem;
+            color: #5eead4;
+            font-family: monospace;
+            font-size: 0.85em;
+        }
+
+        .markdown-body pre {
+            background-color: rgba(15, 23, 42, 0.8);
+            padding: 1em;
+            border-radius: 0.5rem;
+            overflow-x: auto;
+            margin-bottom: 0.75em;
+            border: 1px solid #334155;
+        }
+
+        .markdown-body pre code {
+            background-color: transparent;
+            padding: 0;
+            color: #e2e8f0;
+        }
+
+        .markdown-body a {
+            color: #2dd4bf;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+        }
+
+        /* Loading typing indicator dots */
+        .typing-indicator span {
+            animation: blink 1.4s infinite both;
+            height: 6px;
+            width: 6px;
+            background-color: #94a3b8;
+            border-radius: 50%;
+            display: inline-block;
+            margin: 0 1px;
+        }
+
+        .typing-indicator span:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+
+        .typing-indicator span:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+
+        @keyframes blink {
+            0% {
+                opacity: 0.2;
+            }
+
+            20% {
+                opacity: 1;
+            }
+
+            100% {
+                opacity: 0.2;
+            }
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(15px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .animate-fade-in-up {
+            animation: fadeInUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes float {
+            0% {
+                transform: translateY(0px);
+            }
+
+            50% {
+                transform: translateY(-10px);
+            }
+
+            100% {
+                transform: translateY(0px);
+            }
+        }
+
+        .animate-float {
+            animation: float 6s ease-in-out infinite;
+        }
+    /* Mobile sidebar overlay */
+        #sidebar-overlay { display: none; }
+        #sidebar-overlay.active { display: block; }
+        @media (max-width: 767px) {
+            #sidebar {
+                position: fixed;
+                top: 0; left: 0;
+                height: 100vh;
+                width: 80vw;
+                max-width: 300px;
+                transform: translateX(-100%);
+                transition: transform 0.3s cubic-bezier(0.16,1,0.3,1);
+                z-index: 60;
+            }
+            #sidebar.open { transform: translateX(0); }
+        }
+        .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    </style>
+</head>
+
+<body
+    class="bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 text-slate-200 h-screen flex overflow-hidden font-sans antialiased selection:bg-teal-500/30 relative">
+
+    <!-- Decorative Ambient Glows -->
+    <div class="absolute top-0 left-0 w-full h-full overflow-hidden z-0 pointer-events-none">
+        <div class="absolute -top-[20%] -left-[10%] w-[50%] h-[50%] bg-teal-600/10 blur-[120px] rounded-full mix-blend-screen"></div>
+        <div class="absolute top-[60%] -right-[10%] w-[40%] h-[50%] bg-cyan-600/10 blur-[120px] rounded-full mix-blend-screen"></div>
+    </div>
+    <!-- Mobile sidebar overlay -->
+    <div id="sidebar-overlay" class="fixed inset-0 bg-black/60 z-50 md:hidden" onclick="closeSidebar()"></div>
+
+    <!-- LEFT SIDEBAR -->
+    <aside id="sidebar"
+        class="w-72 md:w-1/5 md:max-w-sm border-r border-slate-700/40 bg-slate-800/40 backdrop-blur-2xl flex flex-col p-5 z-20 shadow-2xl md:relative">
+        <div class="flex items-center space-x-2 mb-8 group cursor-pointer" onclick="goHome()">
+            <img src="/static/favicon.png" alt="Logo"
+                class="w-10 h-10 md:w-12 md:h-12 object-contain drop-shadow-[0_0_8px_rgba(45,212,191,0.5)] group-hover:scale-105 transition-transform duration-300" />
+            <h1 class="text-xl md:text-2xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-teal-300 to-cyan-400 drop-shadow-sm">
+                Ezee Chat Bot</h1>
+        </div>
+
+        <button onclick="openUploadModal()"
+            class="w-full bg-gradient-to-r from-teal-400 to-cyan-500 hover:from-teal-300 hover:to-cyan-400 text-slate-950 font-semibold py-3 px-4 rounded-xl transition-all duration-300 shadow-[0_0_15px_rgba(45,212,191,0.4)] hover:shadow-[0_0_25px_rgba(45,212,191,0.6)] hover:-translate-y-0.5 flex items-center justify-center space-x-2 relative overflow-hidden group">
+            <div class="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-in-out"></div>
+            <svg class="w-5 h-5 relative z-10" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+            </svg>
+            <span class="relative z-10">New Knowledge Base</span>
+        </button>
+
+        <div class="mt-8 flex-1 overflow-y-auto pr-1">
+            <h2 class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3 px-1">Previous Sessions</h2>
+            <ul id="session-list" class="space-y-1">
+                <!-- Session items dynamically injected here -->
+            </ul>
+        </div>
+    </aside>
+
+    <!-- MAIN AREA -->
+    <main class="flex-1 flex flex-col relative bg-transparent z-10 min-w-0">
+
+        <!-- Top bar (only visible in active state) -->
+        <header id="chat-header"
+            class="hidden h-14 md:h-16 border-b border-slate-700/30 flex items-center justify-between px-3 md:px-6 absolute top-0 w-full bg-slate-900/40 backdrop-blur-xl z-20 shadow-sm animate-fade-in-up">
+            <div class="flex items-center space-x-2 md:space-x-3 min-w-0">
+                <!-- Mobile hamburger -->
+                <button class="md:hidden p-2 text-slate-400 hover:text-white" onclick="openSidebar()">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+                </button>
+                <div class="w-2 h-2 rounded-full bg-teal-500 animate-pulse flex-shrink-0"></div>
+                <span id="current-session-label" class="text-xs md:text-sm font-medium text-slate-300 truncate max-w-[140px] md:max-w-none">Active Session</span>
+            </div>
+            <button onclick="openAnalysisPage(currentSessionId)"
+                class="text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1.5 md:px-3 rounded-lg transition-colors border border-slate-700 flex-shrink-0">
+                LLM Analysis
+            </button>
+        </header>
+
+        <!-- Initial Landing State -->
+        <div id="initial-state" class="flex-1 flex flex-col items-center justify-center p-4 md:p-8 z-0 animate-fade-in-up">
+            <!-- Mobile top bar -->
+            <div class="md:hidden w-full flex items-center mb-6">
+                <button class="p-2 text-slate-400 hover:text-white" onclick="openSidebar()">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+                </button>
+            </div>
+            <div class="w-16 h-16 md:w-20 md:h-20 rounded-3xl bg-gradient-to-br from-slate-700/80 to-slate-800/80 backdrop-blur-xl border border-slate-600/50 flex items-center justify-center mb-6 md:mb-8 shadow-[0_0_30px_rgba(0,0,0,0.3)] animate-float">
+                <img src="/static/favicon.png" alt="Ezee Chat Bot"
+                    class="w-12 h-12 md:w-16 md:h-16 object-contain drop-shadow-[0_0_10px_rgba(45,212,191,0.4)]" />
+            </div>
+            <h2 class="text-2xl md:text-4xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-white via-slate-200 to-slate-400 mb-3 md:mb-4 tracking-tight drop-shadow-sm text-center">
+                Welcome to EzeeChat</h2>
+            <p class="text-slate-400 mb-8 md:mb-14 text-center max-w-lg text-base md:text-lg leading-relaxed">Instantly chat with your given personalised context.</p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 md:gap-6 max-w-4xl w-full">
+                <div class="bg-slate-800/40 backdrop-blur-md border border-slate-700/50 rounded-2xl p-6 hover:-translate-y-2 hover:bg-slate-800/60 hover:shadow-[0_10px_30px_rgba(0,0,0,0.2)] hover:border-teal-500/30 transition-all duration-300 group cursor-pointer"
+                    onclick="openUploadModal('file')">
+                    <div
+                        class="w-12 h-12 rounded-xl bg-teal-500/10 flex items-center justify-center mb-4 group-hover:scale-110 group-hover:bg-teal-500/20 transition-all duration-300">
+                        <svg class="w-6 h-6 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                                d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z">
+                            </path>
+                        </svg>
+                    </div>
+                    <h3 class="font-semibold text-slate-200 mb-2 group-hover:text-teal-300 transition-colors">PDF Files
+                    </h3>
+                    <p class="text-sm text-slate-400 leading-relaxed">Upload reports or books to extract clean context.
+                    </p>
+                </div>
+                <div class="bg-slate-800/40 backdrop-blur-md border border-slate-700/50 rounded-2xl p-6 hover:-translate-y-2 hover:bg-slate-800/60 hover:shadow-[0_10px_30px_rgba(0,0,0,0.2)] hover:border-cyan-500/30 transition-all duration-300 group cursor-pointer"
+                    onclick="openUploadModal('url')">
+                    <div
+                        class="w-12 h-12 rounded-xl bg-cyan-500/10 flex items-center justify-center mb-4 group-hover:scale-110 group-hover:bg-cyan-500/20 transition-all duration-300">
+                        <svg class="w-6 h-6 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                                d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1">
+                            </path>
+                        </svg>
+                    </div>
+                    <h3 class="font-semibold text-slate-200 mb-2 group-hover:text-cyan-300 transition-colors">Web URLs
+                    </h3>
+                    <p class="text-sm text-slate-400 leading-relaxed">Paste any article link to scrape instantly.</p>
+                </div>
+                <div class="bg-slate-800/40 backdrop-blur-md border border-slate-700/50 rounded-2xl p-6 hover:-translate-y-2 hover:bg-slate-800/60 hover:shadow-[0_10px_30px_rgba(0,0,0,0.2)] hover:border-blue-500/30 transition-all duration-300 group cursor-pointer"
+                    onclick="openUploadModal('text')">
+                    <div
+                        class="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center mb-4 group-hover:scale-110 group-hover:bg-blue-500/20 transition-all duration-300">
+                        <svg class="w-6 h-6 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                                d="M4 6h16M4 12h16M4 18h7"></path>
+                        </svg>
+                    </div>
+                    <h3 class="font-semibold text-slate-200 mb-2 group-hover:text-blue-300 transition-colors">Raw Text
+                    </h3>
+                    <p class="text-sm text-slate-400 leading-relaxed">Directly paste snippets for a quick knowledge
+                        base.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Active Chat State -->
+        <div id="chat-state" class="hidden flex-1 flex flex-col pt-16 h-full">
+            <div id="chat-window" class="flex-1 overflow-y-auto p-6 space-y-6 pb-64 scroll-smooth">
+                <!-- Chat bubbles dynamically injected here -->
+            </div>
+
+            <!-- Input Bar -->
+            <div
+                class="absolute bottom-0 w-full bg-gradient-to-t from-slate-950 via-slate-900/90 to-transparent pt-16 pb-8 px-6 z-20 pointer-events-none">
+                <div class="max-w-3xl mx-auto relative pointer-events-auto">
+                    <form id="chat-form" onsubmit="handleChatSubmit(event)"
+                        class="relative flex items-end shadow-2xl rounded-2xl group">
+                        <textarea id="chat-input" rows="1" placeholder="Ask anything about the documents..."
+                            class="w-full bg-slate-800/70 backdrop-blur-xl border border-slate-600/50 rounded-2xl pl-5 pr-14 py-4 text-[15px] text-white focus:outline-none focus:border-teal-400/70 focus:ring-4 focus:ring-teal-500/10 resize-none transition-all duration-300 overflow-hidden leading-relaxed placeholder-slate-400 group-hover:border-slate-500/60"
+                            onkeydown="if(event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); handleChatSubmit(event); }"></textarea>
+                        <button type="submit" id="chat-submit-btn"
+                            class="absolute right-2.5 bottom-2.5 p-2.5 rounded-xl bg-gradient-to-br from-teal-400 to-cyan-500 text-slate-950 hover:from-teal-300 hover:to-cyan-400 hover:scale-105 transition-all duration-300 shadow-md disabled:opacity-40 disabled:hover:scale-100 disabled:cursor-not-allowed z-10 flex items-center justify-center">
+                            <svg class="w-5 h-5 translate-x-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"
+                                    d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path>
+                            </svg>
+                        </button>
+                    </form>
+                    <div class="text-center mt-3">
+                        <span class="text-[11px] font-medium text-slate-500/80">AI can make mistakes. Consider verifying
+                            critical
+                            information.</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="analysis-state"
+            class="hidden flex-1 flex flex-col pt-14 md:pt-16 h-full overflow-y-auto p-4 md:p-8 space-y-8 bg-slate-900/40 backdrop-blur-xl">
+            <div class="max-w-5xl mx-auto w-full mt-2 md:mt-4">
+                <div class="flex items-center justify-between mb-6 md:mb-8 pb-4 border-b border-slate-700/50">
+                    <div>
+                        <h2 class="text-xl md:text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-white to-slate-400 mb-1 md:mb-2">Session Analytics</h2>
+                        <p class="text-xs md:text-sm text-slate-400">Detailed breakdown of token usage and performance.</p>
+                    </div>
+                    <button onclick="closeAnalysisPage()"
+                        class="px-5 py-2.5 bg-slate-800/80 hover:bg-slate-700 text-slate-200 rounded-xl text-sm font-medium transition-all border border-slate-600/50 shadow-sm flex items-center space-x-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
+                        </svg>
+                        <span>Back to Chat</span>
+                    </button>
+                </div>
+
+                <div id="analysis-loading" class="flex justify-center py-12">
+                    <div class="typing-indicator flex space-x-1"><span></span><span></span><span></span></div>
+                </div>
+
+                <div id="analysis-content" class="hidden space-y-8 animate-fade-in-up">
+                    <!-- Top Summary Grid -->
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-5">
+                        <div
+                            class="bg-slate-800/50 rounded-2xl p-6 border border-slate-700/50 text-center shadow-lg hover:-translate-y-1 transition-transform duration-300">
+                            <p class="text-slate-400 text-[11px] uppercase tracking-widest font-semibold mb-2">Total
+                                Messages</p>
+                            <p class="text-4xl font-bold text-white" id="page-stat-total">-</p>
+                        </div>
+                        <div
+                            class="bg-slate-800/50 rounded-2xl p-6 border border-slate-700/50 text-center shadow-lg hover:-translate-y-1 transition-transform duration-300">
+                            <p class="text-slate-400 text-[11px] uppercase tracking-widest font-semibold mb-2">Avg
+                                Latency</p>
+                            <p class="text-4xl font-bold text-teal-400"><span id="page-stat-latency">-</span><span
+                                    class="text-sm font-medium text-slate-500 ml-1">ms</span></p>
+                        </div>
+                        <div
+                            class="bg-slate-800/50 rounded-2xl p-6 border border-slate-700/50 text-center shadow-lg hover:-translate-y-1 transition-transform duration-300">
+                            <p class="text-slate-400 text-[11px] uppercase tracking-widest font-semibold mb-2">Total Cost</p>
+                            <p class="text-3xl font-bold text-rose-400" id="page-stat-cost-container">
+                                $<span id="page-stat-cost">-</span>
+                                <span class="block text-sm text-rose-400/70 mt-1 font-medium" id="page-stat-cost-inr"></span>
+                            </p>
+                        </div>
+                        <div
+                            class="bg-slate-800/50 rounded-2xl p-6 border border-slate-700/50 text-center shadow-lg hover:-translate-y-1 transition-transform duration-300">
+                            <p class="text-slate-400 text-[11px] uppercase tracking-widest font-semibold mb-2">
+                                Unanswered</p>
+                            <p class="text-4xl font-bold text-amber-400" id="page-stat-fallback">-</p>
+                        </div>
+                    </div>
+
+                    <!-- Details Table -->
+                    <div class="bg-slate-800/40 rounded-2xl border border-slate-700/50 shadow-xl overflow-hidden mt-8">
+                        <div class="px-6 py-5 border-b border-slate-700/50 bg-slate-800/80">
+                            <h3 class="text-[15px] font-semibold text-slate-200">Prompt Execution Log</h3>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-sm text-slate-300">
+                                <thead class="text-[11px] uppercase bg-slate-900/60 text-slate-400 tracking-wider">
+                                    <tr>
+                                        <th class="px-6 py-4 font-semibold">Timestamp</th>
+                                        <th class="px-6 py-4 font-semibold w-1/3">Prompt Snippet</th>
+                                        <th class="px-6 py-4 font-semibold">Latency</th>
+                                        <th class="px-6 py-4 font-semibold">Tokens</th>
+                                        <th class="px-6 py-4 font-semibold">Cost</th>
+                                        <th class="px-6 py-4 font-semibold text-center">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="analysis-table-body" class="divide-y divide-slate-700/50 bg-slate-800/30">
+                                    <!-- Rows injected here -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- UPLOAD MODAL -->
+    <div id="upload-modal"
+        class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 opacity-0 transition-opacity duration-300">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden transform scale-95 transition-transform duration-300"
+            id="upload-modal-content">
+            <div class="flex items-center justify-between p-5 border-b border-slate-800/50">
+                <h3 class="text-lg font-semibold text-white">Create Knowledge Base</h3>
+                <button onclick="closeUploadModal()" class="text-slate-400 hover:text-white transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12">
+                        </path>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="p-5">
+                <!-- Tabs -->
+                <div class="flex p-1 bg-slate-800/50 rounded-lg mb-6">
+                    <button type="button" onclick="switchTab('file')" id="tab-file"
+                        class="flex-1 py-1.5 text-sm font-medium rounded-md bg-slate-700 text-white shadow-sm transition-all">PDF
+                        File</button>
+                    <button type="button" onclick="switchTab('url')" id="tab-url"
+                        class="flex-1 py-1.5 text-sm font-medium rounded-md text-slate-400 hover:text-slate-200 transition-all">URL</button>
+                    <button type="button" onclick="switchTab('text')" id="tab-text"
+                        class="flex-1 py-1.5 text-sm font-medium rounded-md text-slate-400 hover:text-slate-200 transition-all">Text</button>
+                </div>
+
+                <form id="upload-form" onsubmit="handleUploadSubmit(event)">
+                    <div class="mb-5">
+                        <label class="block text-[13px] font-medium text-slate-400 mb-1.5 ml-1">Knowledge Base Name
+                            (Optional)</label>
+                        <input type="text" id="custom-name-input" placeholder="Enter Your Chat Name..."
+                            class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-teal-500/50 transition-colors shadow-inner">
+                    </div>
+                    <div id="panel-file" class="space-y-4">
+                        <label
+                            class="flex justify-center w-full h-32 px-4 transition border-2 border-slate-700 border-dashed rounded-xl appearance-none cursor-pointer hover:border-teal-500/50 focus:outline-none bg-slate-900/50 group">
+                            <span class="flex items-center space-x-2">
+                                <svg class="w-6 h-6 text-slate-500 group-hover:text-teal-400 transition-colors"
+                                    fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                                        d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12">
+                                    </path>
+                                </svg>
+                                <span class="font-medium text-slate-400 group-hover:text-teal-400 transition-colors"
+                                    id="file-name-label">Drop PDF to Attach, or browse</span>
+                            </span>
+                            <input type="file" name="file" id="file-input" accept=".pdf" class="hidden"
+                                onchange="document.getElementById('file-name-label').textContent = this.files[0]?.name || 'Drop PDF to Attach, or browse'" />
+                        </label>
+                        <p class="text-[11px] text-slate-500 mt-2 leading-relaxed">
+                            <strong class="text-slate-400">Note:</strong> Supports both text-based and scanned PDFs. We
+                            use EasyOCR for scanned documents, which will automatically download its model on the first
+                            run.
+                        </p>
+                    </div>
+
+                    <div id="panel-url" class="hidden space-y-4">
+                        <input type="url" name="url" id="url-input" placeholder="https://example.com/article"
+                            class="w-full bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 text-sm text-white focus:outline-none focus:border-teal-500/50 transition-colors">
+                        <p class="text-[11px] text-slate-500 mt-2 leading-relaxed">
+                            <strong class="text-slate-400">Note:</strong> Only basic HTTP-accessible URLs are supported.
+                            JavaScript-heavy sites requiring advanced scraping are currently incompatible.
+                        </p>
+                    </div>
+
+                    <div id="panel-text" class="hidden space-y-4">
+                        <textarea name="text" id="text-input" rows="4" placeholder="Paste your raw content here..."
+                            class="w-full bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 text-sm text-white focus:outline-none focus:border-teal-500/50 transition-colors resize-none"></textarea>
+                        <p class="text-[11px] text-slate-500 mt-2 leading-relaxed">
+                            <strong class="text-slate-400">Note:</strong> Paste any meaningful plain text snippet
+                            directly to quickly establish a knowledge base without file management.
+                        </p>
+                    </div>
+
+                    <button type="submit" id="create-bot-btn"
+                        class="mt-8 w-full bg-teal-500 hover:bg-teal-400 text-slate-950 font-medium py-2.5 rounded-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-70 disabled:cursor-not-allowed">
+                        <span id="create-bot-text">Create Bot</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- UPLOAD OVERLAY -->
+    <div id="upload-overlay" class="hidden fixed inset-0 z-[100] flex flex-col items-center justify-center bg-slate-950/90 backdrop-blur-xl transition-opacity duration-300">
+        <div class="max-w-xl w-full px-8 flex flex-col items-center">
+            <div class="relative w-24 h-24 mb-8">
+                <div class="absolute inset-0 rounded-full border-t-2 border-teal-400 animate-spin"></div>
+                <div class="absolute inset-2 rounded-full border-r-2 border-cyan-400 animate-spin" style="animation-duration: 1.5s; animation-direction: reverse;"></div>
+                <img src="/static/favicon.png" class="absolute inset-0 m-auto w-10 h-10 object-contain drop-shadow-[0_0_10px_rgba(45,212,191,0.5)] animate-pulse" />
+            </div>
+            <h2 class="text-2xl font-bold text-white mb-2 tracking-tight">Processing Document</h2>
+            <p id="upload-step-text" class="text-teal-400 text-sm mb-8 font-medium h-6">Initializing...</p>
+            
+            <div class="w-full bg-slate-800 rounded-full h-1.5 mb-8 overflow-hidden">
+                <div id="upload-progress-bar" class="bg-gradient-to-r from-teal-400 to-cyan-400 h-1.5 rounded-full transition-all duration-500 ease-out w-0"></div>
+            </div>
+            
+            <button onclick="cancelUpload()" class="px-6 py-2.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-xl text-sm font-medium transition-all border border-rose-500/20 shadow-sm">
+                Cancel Process
+            </button>
+        </div>
+    </div>
+
+    <!-- VANILLA JS LOGIC -->
+    <script>
+        // State
+        let sessions = [];
+        let currentSessionId = null;
+        let currentTab = 'file';
+
+        // Init — fetch authoritative session list from server, then reconcile localStorage
+        document.addEventListener('DOMContentLoaded', async () => {
+            await syncSessionsFromServer();
+            renderSessionList();
+
+            // Auto-resize chat input textarea
+            const tx = document.getElementById('chat-input');
+            if (tx) {
+                tx.addEventListener("input", function () {
+                    this.style.height = 'auto';
+                    this.style.height = (this.scrollHeight) + 'px';
+                    if (this.value === '') this.style.height = 'auto';
+                }, false);
+            }
+        });
+
+        async function syncSessionsFromServer() {
+            try {
+                const res = await fetch('/sessions');
+                if (!res.ok) throw new Error('Failed to fetch sessions');
+                const serverSessions = await res.json(); // [{id, name, type}, ...]
+
+                // Server is the source of truth — replace localStorage entirely
+                sessions = serverSessions.map(s => ({ id: s.id, name: s.name, type: s.type }));
+                localStorage.setItem('eze_sessions', JSON.stringify(sessions));
+            } catch (err) {
+                // Fallback to localStorage if server is unreachable
+                console.warn('Could not sync sessions from server, using localStorage cache:', err);
+                sessions = JSON.parse(localStorage.getItem('eze_sessions') || '[]');
+            }
+        }
+
+        // Sidebar rendering
+        function renderSessionList() {
+            const list = document.getElementById('session-list');
+            list.innerHTML = '';
+
+            if (sessions.length === 0) {
+                list.innerHTML = `<li class="text-xs text-slate-600 italic px-2 py-2">No active sessions.</li>`;
+                return;
+            }
+
+            sessions.forEach(sess => {
+                const li = document.createElement('li');
+                const isActive = sess.id === currentSessionId;
+                li.className = `px-3 py-2 rounded-lg cursor-pointer text-sm font-medium transition-colors ${isActive ? 'bg-slate-800 text-teal-400' : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'}`;
+
+                li.innerHTML = `
+                    <div class="flex items-center justify-between w-full relative">
+                        <div class="flex items-center space-x-2 truncate flex-1 py-1" onclick="selectSession('${sess.id}', '${escapeHtml(sess.name)}')">
+                            <svg class="w-4 h-4 opacity-70 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"></path></svg>
+                            <span class="truncate">${escapeHtml(sess.name)}</span>
+                        </div>
+                        <div class="relative flex-shrink-0">
+                            <button class="p-1 hover:bg-slate-700 rounded transition-colors" onclick="toggleMenu('${sess.id}', event)">
+                                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+                            </button>
+                            <div id="menu-${sess.id}" class="hidden absolute right-0 mt-1 w-36 bg-slate-800 border border-slate-700 rounded-lg shadow-lg z-[100] py-1 overflow-hidden">
+                                <button onclick="openAnalysisPage('${sess.id}'); event.stopPropagation();" class="w-full text-left px-4 py-2 text-[13px] text-slate-300 hover:bg-slate-700 hover:text-teal-400">View Analysis</button>
+                                <button onclick="deleteSession('${sess.id}'); event.stopPropagation();" class="w-full text-left px-4 py-2 text-[13px] text-rose-400 hover:bg-slate-700">Delete Chat</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                list.appendChild(li);
+            });
+        }
+
+        // Menu toggle logic
+        function toggleMenu(id, e) {
+            e.stopPropagation();
+            document.querySelectorAll('[id^="menu-"]').forEach(el => {
+                if (el.id !== `menu-${id}`) el.classList.add('hidden');
+            });
+            const menu = document.getElementById(`menu-${id}`);
+            if (menu) menu.classList.toggle('hidden');
+        }
+
+        document.addEventListener('click', () => {
+            document.querySelectorAll('[id^="menu-"]').forEach(el => el.classList.add('hidden'));
+        });
+
+        function goHome() {
+            currentSessionId = null;
+            renderSessionList();
+            document.getElementById('analysis-state').classList.add('hidden');
+            document.getElementById('chat-state').classList.add('hidden');
+            document.getElementById('chat-header').classList.add('hidden');
+            document.getElementById('initial-state').classList.remove('hidden');
+            closeSidebar();
+        }
+
+        function openSidebar() {
+            document.getElementById('sidebar').classList.add('open');
+            document.getElementById('sidebar-overlay').classList.add('active');
+        }
+
+        function closeSidebar() {
+            document.getElementById('sidebar').classList.remove('open');
+            document.getElementById('sidebar-overlay').classList.remove('active');
+        }
+
+        async function selectSession(id, name) {
+            currentSessionId = id;
+            closeSidebar();
+            renderSessionList();
+
+            // Transition from initial state to chat state
+            document.getElementById('initial-state').classList.add('hidden');
+            document.getElementById('chat-state').classList.remove('hidden');
+            document.getElementById('chat-header').classList.remove('hidden');
+            document.getElementById('current-session-label').textContent = name || "Active Session";
+
+            // Clear chat window and show loading state
+            const chatWindow = document.getElementById('chat-window');
+            chatWindow.innerHTML = `
+                <div class="flex items-start max-w-3xl mx-auto w-full mt-6 animate-fade-in-up">
+                    <div class="flex-shrink-0 w-9 h-9 rounded-full bg-slate-800/80 border border-slate-600/50 flex items-center justify-center mr-4 mt-0.5 shadow-md">
+                        <img src="/static/favicon.png" class="w-6 h-6 object-contain drop-shadow-sm" />
+                    </div>
+                    <div class="border border-slate-700/50 bg-slate-800/50 backdrop-blur-md rounded-2xl rounded-tl-sm px-5 py-4 text-[15px] text-slate-200 leading-relaxed shadow-md">
+                        <strong>${escapeHtml(name)}</strong> connected! Loading your previous conversations... ⏳
+                    </div>
+                </div>
+            `;
+
+            try {
+                const res = await fetch(`/history/${id}`);
+                const history = await res.json();
+
+                if (history && history.length > 0) {
+                    chatWindow.innerHTML = ''; // Clear default message
+                    history.forEach(msg => {
+                        const parentDiv = appendMessage(msg.role, msg.content, null, true); // true = raw html content handled in appendMessage
+                        if (msg.role === 'assistant' && msg.analysisData && parentDiv) {
+                            appendAnalysisUI(parentDiv, msg.analysisData.latency_ms, msg.analysisData);
+                        }
+                    });
+                } else {
+                    // Update text to default if no history
+                    chatWindow.innerHTML = `
+                        <div class="flex items-start max-w-3xl mx-auto w-full mt-6 animate-fade-in-up">
+                            <div class="flex-shrink-0 w-9 h-9 rounded-full bg-slate-800/80 border border-slate-600/50 flex items-center justify-center mr-4 mt-0.5 shadow-md">
+                                <img src="/static/favicon.png" class="w-6 h-6 object-contain drop-shadow-sm" />
+                            </div>
+                            <div class="border border-slate-700/50 bg-slate-800/50 backdrop-blur-md rounded-2xl rounded-tl-sm px-5 py-4 text-[15px] text-slate-200 leading-relaxed shadow-md">
+                                <strong>${escapeHtml(name)}</strong> connected! How can I assist you today?
+                            </div>
+                        </div>
+                    `;
+                }
+            } catch (err) {
+                console.error("Failed to load history:", err);
+            }
+
+            document.getElementById('chat-input').focus();
+        }
+
+        // Modal Controls
+        function openUploadModal(tabId = 'file') {
+            switchTab(tabId);
+            const modal = document.getElementById('upload-modal');
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                document.getElementById('upload-modal-content').classList.remove('scale-95');
+            }, 10);
+        }
+
+        function closeUploadModal() {
+            const modal = document.getElementById('upload-modal');
+            modal.classList.add('opacity-0');
+            document.getElementById('upload-modal-content').classList.add('scale-95');
+            setTimeout(() => modal.classList.add('hidden'), 300);
+        }
+
+        function switchTab(tabId) {
+            currentTab = tabId;
+            // Reset styles and hide panels
+            ['file', 'url', 'text'].forEach(id => {
+                document.getElementById(`tab-${id}`).className = 'flex-1 py-1.5 text-sm font-medium rounded-md text-slate-400 hover:text-slate-200 transition-all';
+                document.getElementById(`panel-${id}`).classList.add('hidden');
+            });
+
+            // Set active style and show panel
+            document.getElementById(`tab-${tabId}`).className = 'flex-1 py-1.5 text-sm font-medium rounded-md bg-slate-700 text-white shadow-sm transition-all';
+            document.getElementById(`panel-${tabId}`).classList.remove('hidden');
+        }
+
+        // Form Submit handling (Upload)
+        async function handleUploadSubmit(e) {
+            e.preventDefault();
+
+            const btn = document.getElementById('create-bot-btn');
+            const btnText = document.getElementById('create-bot-text');
+
+            const formData = new FormData();
+            let docName = "Session";
+
+            if (currentTab === 'file') {
+                const file = document.getElementById('file-input').files[0];
+                if (!file) return alert("Please select a PDF file.");
+                formData.append('file', file);
+                docName = file.name;
+            } else if (currentTab === 'url') {
+                const url = document.getElementById('url-input').value;
+                if (!url) return alert("Please enter a URL.");
+                formData.append('url', url);
+                docName = url.replace(/^https?:\/\//, '').split('/')[0];
+            } else if (currentTab === 'text') {
+                const text = document.getElementById('text-input').value;
+                if (!text) return alert("Please paste some text.");
+                formData.append('text', text);
+                docName = "Raw Text Snippet";
+            }
+            
+            const customName = document.getElementById('custom-name-input').value.trim();
+            if (customName) formData.append('custom_name', customName);
+            if (customName) docName = customName;
+
+            closeUploadModal();
+            document.getElementById('upload-overlay').classList.remove('hidden');
+            document.getElementById('upload-progress-bar').style.width = '0%';
+            document.getElementById('upload-step-text').textContent = 'Connecting to server...';
+            btn.disabled = true;
+
+            window.currentUploadController = new AbortController();
+
+            try {
+                const res = await fetch('/upload', { 
+                    method: 'POST', 
+                    body: formData,
+                    signal: window.currentUploadController.signal
+                });
+
+                if (!res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    throw new Error(data.detail || data.error || "Upload failed");
+                }
+
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder("utf-8");
+                let buffer = "";
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n');
+                    buffer = lines.pop(); // Keep incomplete line
+
+                    for (const line of lines) {
+                        if (!line.trim()) continue;
+                        const data = JSON.parse(line);
+                        
+                        if (data.error) throw new Error(data.error);
+                        
+                        if (data.progress) {
+                            document.getElementById('upload-progress-bar').style.width = data.progress + '%';
+                        }
+                        
+                        if (data.step) {
+                            document.getElementById('upload-step-text').textContent = data.step;
+                        }
+
+                        if (data.bot_id) {
+                            // Save session info
+                            sessions.unshift({ id: data.bot_id, name: data.name });
+                            localStorage.setItem('eze_sessions', JSON.stringify(sessions));
+                            
+                            setTimeout(() => {
+                                document.getElementById('upload-overlay').classList.add('hidden');
+                                selectSession(data.bot_id, data.name);
+                                e.target.reset();
+                                document.getElementById('file-name-label').textContent = 'Drop PDF to Attach, or browse';
+                            }, 800); // Let user see 100% completion briefly
+                            return;
+                        }
+                    }
+                }
+
+            } catch (err) {
+                if (err.name === 'AbortError') {
+                    console.log('Upload cancelled');
+                } else {
+                    alert("Error: " + err.message);
+                }
+                document.getElementById('upload-overlay').classList.add('hidden');
+            } finally {
+                btn.disabled = false;
+                window.currentUploadController = null;
+            }
+        }
+        
+        function cancelUpload() {
+            if (confirm("Are you sure you want to cancel the embedding process?")) {
+                if (window.currentUploadController) {
+                    window.currentUploadController.abort();
+                    document.getElementById('upload-overlay').classList.add('hidden');
+                }
+            }
+        }
+
+        // Chat Form Submit (Streaming Logic)
+        async function handleChatSubmit(e) {
+            e.preventDefault();
+            if (!currentSessionId) return;
+
+            const inputEl = document.getElementById('chat-input');
+            const message = inputEl.value.trim();
+            if (!message) return;
+
+            const submitBtn = document.getElementById('chat-submit-btn');
+
+            // UX: Show user message and clear input
+            appendMessage('user', message);
+            inputEl.value = '';
+            inputEl.style.height = 'auto';
+            submitBtn.disabled = true;
+
+            // Prepare bot message bubble
+            const bubbleId = 'msg-' + Date.now();
+            appendMessage('assistant', '<div class="typing-indicator"><span></span><span></span><span></span></div>', bubbleId);
+
+            const contentDiv = document.getElementById(bubbleId);
+            const startTime = Date.now();
+
+            try {
+                const res = await fetch('/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ bot_id: currentSessionId, user_message: message })
+                });
+
+                if (!res.ok) throw new Error("API Error");
+
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder("utf-8");
+                let firstChunk = true;
+                let fullText = "";
+
+                // Stream processing loop
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    if (firstChunk) {
+                        contentDiv.innerHTML = ''; // clear loading dots
+                        firstChunk = false;
+                    }
+
+                    const chunkText = decoder.decode(value, { stream: true });
+                    fullText += chunkText;
+
+                    // Intercept Analysis metadata if it exists at the end
+                    let displayHtml = fullText;
+                    let analysisData = null;
+                    if (fullText.includes("__ANALYSIS__")) {
+                        const parts = fullText.split("__ANALYSIS__");
+                        displayHtml = parts[0];
+                        try {
+                            analysisData = JSON.parse(parts[1]);
+                        } catch (e) { }
+                    }
+
+                    contentDiv.innerHTML = marked.parse(displayHtml);
+                    scrollToBottom();
+
+                    if (done || analysisData) {
+                        const latency = analysisData && analysisData.latency_ms ? analysisData.latency_ms : (Date.now() - startTime);
+                        appendAnalysisUI(contentDiv.parentElement, latency, analysisData);
+                        break;
+                    }
+                }
+
+            } catch (err) {
+                contentDiv.innerHTML = `<span class="text-rose-400">Error generating response. Make sure the backend is running.</span>`;
+            } finally {
+                submitBtn.disabled = false;
+                inputEl.focus();
+            }
+        }
+
+        function appendMessage(role, content, contentId = null, isRawHtml = false) {
+            const chatWindow = document.getElementById('chat-window');
+            const div = document.createElement('div');
+
+            const safeId = contentId || 'msg-' + Date.now() + Math.random().toString(36).substring(7);
+
+            if (role === 'user') {
+                div.className = "flex justify-end max-w-3xl mx-auto w-full mb-8 animate-fade-in-up";
+                div.innerHTML = `
+                    <div class="bg-gradient-to-br from-teal-500 to-cyan-600 text-white px-5 py-4 rounded-2xl rounded-tr-sm text-[15px] shadow-lg max-w-[85%] leading-relaxed">
+                        ${isRawHtml ? escapeHtml(content).replace(/\n/g, '<br>') : escapeHtml(content).replace(/\n/g, '<br>')}
+                    </div>
+                `;
+            } else {
+                div.className = "flex items-start max-w-3xl mx-auto w-full mb-8 relative group animate-fade-in-up";
+                const htmlOutput = isRawHtml ? marked.parse(content) : content;
+                div.innerHTML = `
+                    <div class="flex-shrink-0 w-9 h-9 rounded-full bg-slate-800/80 border border-slate-600/50 flex items-center justify-center mr-4 mt-0.5 shadow-md">
+                        <img src="/static/favicon.png" class="w-6 h-6 object-contain drop-shadow-sm" />
+                    </div>
+                    <div class="flex-1 parent-wrapper">
+                        <div id="${safeId}" class="markdown-body border border-slate-700/50 bg-slate-800/50 backdrop-blur-md rounded-2xl rounded-tl-sm px-5 py-4 text-[15px] text-slate-200 leading-relaxed shadow-md min-h-[50px]">
+                            ${htmlOutput}
+                        </div>
+                    </div>
+                `;
+            }
+            chatWindow.appendChild(div);
+            scrollToBottom();
+            
+            if (role !== 'user') return div.querySelector('.parent-wrapper');
+            return null;
+        }
+
+        function appendAnalysisUI(parentDiv, latencyMs, analysisData) {
+            // Check if analysis UI already appended (protect against multiple calls in stream)
+            if (parentDiv.querySelector('.analysis-container')) return;
+
+            const toggleContainer = document.createElement('div');
+            toggleContainer.className = "analysis-container mt-3 flex justify-end items-center border-t border-slate-700/30 pt-2 opacity-50 hover:opacity-100 transition-opacity w-full";
+
+            const infoSpan = document.createElement('span');
+            infoSpan.className = "text-[11px] text-slate-400 mr-4 font-mono";
+            infoSpan.innerHTML = `Time taken: <span class="text-teal-400 font-bold">${latencyMs}ms</span>`;
+
+            const btn = document.createElement('button');
+            btn.className = "text-[11px] bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center space-x-1.5 border border-slate-600/50 rounded-lg px-3 py-1 transition-colors shadow-sm";
+            btn.innerHTML = `<svg class="w-3.5 h-3.5 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg><span>Detailed Analysis</span>`;
+
+            const valBox = document.createElement('div');
+            valBox.className = "hidden w-full mt-3 bg-slate-900/80 rounded-xl p-4 border border-slate-700/50 shadow-inner text-xs text-slate-300";
+
+            if (analysisData) {
+                valBox.innerHTML = `
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="flex justify-between items-center pb-2 border-b border-slate-700/50"><span class="text-slate-500">Input Tokens:</span> <span class="font-mono text-cyan-400">${analysisData.prompt_token_count}</span></div>
+                        <div class="flex justify-between items-center pb-2 border-b border-slate-700/50"><span class="text-slate-500">Output Tokens:</span> <span class="font-mono text-cyan-400">${analysisData.candidates_token_count}</span></div>
+                        <div class="flex justify-between items-center"><span class="text-slate-500">Total Tokens:</span> <span class="font-mono text-teal-400 font-bold">${analysisData.total_token_count}</span></div>
+                        <div class="flex justify-between items-center"><span class="text-slate-500">Est. Cost:</span> <span class="font-mono text-rose-400">$${analysisData.cost_usd || '0.000000'} (₹${analysisData.cost_inr || '0.0000'})</span></div>
+                    </div>
+                `;
+            } else {
+                valBox.innerHTML = `<div class="text-center text-slate-500 py-2 italic">Detailed token metrics are not available for this query.</div>`;
+            }
+
+            btn.onclick = () => {
+                if (valBox.classList.contains('hidden')) {
+                    valBox.classList.remove('hidden');
+                    btn.classList.add('bg-slate-700');
+                    setTimeout(() => scrollToBottom(), 50); // slight delay to allow layout to update
+                } else {
+                    valBox.classList.add('hidden');
+                    btn.classList.remove('bg-slate-700');
+                }
+            };
+
+            toggleContainer.appendChild(infoSpan);
+            toggleContainer.appendChild(btn);
+
+            // wrap the toggle and details in a block
+            const wrapper = document.createElement('div');
+            wrapper.className = "w-full";
+            wrapper.appendChild(toggleContainer);
+            wrapper.appendChild(valBox);
+
+            parentDiv.appendChild(wrapper);
+        }
+
+        // Helper string encoder
+        function escapeHtml(unsafe) {
+            return unsafe
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        function scrollToBottom() {
+            const chatWindow = document.getElementById('chat-window');
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+        }
+
+        // Analysis Page Logic
+        async function openAnalysisPage(id) {
+            if (!id) return;
+
+            document.getElementById('initial-state').classList.add('hidden');
+            document.getElementById('chat-state').classList.add('hidden');
+            document.getElementById('chat-header').classList.add('hidden');
+            document.getElementById('analysis-state').classList.remove('hidden');
+
+            const loading = document.getElementById('analysis-loading');
+            const content = document.getElementById('analysis-content');
+            loading.classList.remove('hidden');
+            content.classList.add('hidden');
+
+            try {
+                // Fetch stats summary
+                const resSummary = await fetch(`/stats/${id}`);
+                const dataSummary = await resSummary.json();
+
+                document.getElementById('page-stat-total').textContent = dataSummary.total_messages_served;
+                document.getElementById('page-stat-latency').textContent = dataSummary.average_response_latency_ms;
+                document.getElementById('page-stat-cost').textContent = parseFloat(dataSummary.estimated_token_cost_usd).toFixed(6);
+                document.getElementById('page-stat-cost-inr').textContent = `(₹${(parseFloat(dataSummary.estimated_token_cost_usd) * 94.24).toFixed(4)})`;
+                document.getElementById('page-stat-fallback').textContent = dataSummary.unanswered_questions;
+
+                // Fetch details
+                const resDetails = await fetch(`/stats/${id}/details`);
+                const dataDetails = await resDetails.json();
+
+                const tbody = document.getElementById('analysis-table-body');
+                tbody.innerHTML = '';
+
+                if (dataDetails.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="6" class="px-6 py-8 text-center text-slate-500 italic">No prompts logged for this session yet.</td></tr>`;
+                } else {
+                    dataDetails.forEach(log => {
+                        const dateObj = new Date(log.created_at);
+                        const timeString = dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                        const dateString = dateObj.toLocaleDateString();
+
+                        let statusHtml = `<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-teal-500/10 text-teal-400 border border-teal-500/20">Success</span>`;
+                        if (log.is_fallback) {
+                            statusHtml = `<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">Fallback</span>`;
+                        }
+
+                        tbody.innerHTML += `
+                            <tr class="hover:bg-slate-800/60 transition-colors group">
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                    <div class="flex flex-col">
+                                        <span class="text-slate-200">${timeString}</span>
+                                        <span class="text-[10px] text-slate-500">${dateString}</span>
+                                    </div>
+                                </td>
+                                <td class="px-6 py-4 text-slate-300">
+                                    <div class="line-clamp-2 text-xs italic group-hover:text-slate-200 transition-colors">"${escapeHtml(log.user_message)}"</div>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap font-mono text-teal-400 text-xs">${log.latency_ms}ms</td>
+                                <td class="px-6 py-4 whitespace-nowrap font-mono text-cyan-400 text-xs">${log.token_usage || 0}</td>
+                                <td class="px-6 py-4 whitespace-nowrap font-mono text-rose-400 text-xs">$${log.cost_usd || '0.000000'} <span class="text-[10px] text-rose-400/70">(₹${((log.cost_usd || 0) * 94.24).toFixed(4)})</span></td>
+                                <td class="px-6 py-4 whitespace-nowrap text-center">${statusHtml}</td>
+                            </tr>
+                        `;
+                    });
+                }
+
+                loading.classList.add('hidden');
+                content.classList.remove('hidden');
+            } catch (err) {
+                alert("Could not load analysis. Make sure the backend is running.");
+                closeAnalysisPage();
+            }
+        }
+
+        function closeAnalysisPage() {
+            document.getElementById('analysis-state').classList.add('hidden');
+            if (currentSessionId) {
+                document.getElementById('chat-state').classList.remove('hidden');
+                document.getElementById('chat-header').classList.remove('hidden');
+            } else {
+                document.getElementById('initial-state').classList.remove('hidden');
+            }
+        }
+
+        async function deleteSession(id) {
+            if (!confirm("Are you sure you want to completely delete this chat and its knowledge base?")) return;
+
+            try {
+                const res = await fetch(`/chat/${id}`, { method: 'DELETE' });
+                if (!res.ok) throw new Error("Failed to delete chat from server.");
+
+                // remove from local storage
+                sessions = sessions.filter(s => s.id !== id);
+                localStorage.setItem('eze_sessions', JSON.stringify(sessions));
+
+                if (currentSessionId === id) {
+                    currentSessionId = null;
+                    closeAnalysisPage();
+                    document.getElementById('chat-state').classList.add('hidden');
+                    document.getElementById('chat-header').classList.add('hidden');
+                    document.getElementById('initial-state').classList.remove('hidden');
+                }
+
+                renderSessionList();
+            } catch (err) {
+                alert("Error deleting session: " + err.message);
+            }
+        }
+    </script>
+</body>
+
+</html>
